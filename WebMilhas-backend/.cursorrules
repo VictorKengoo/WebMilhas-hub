@@ -1,0 +1,27 @@
+# Contexto do Projeto: WebMilhas Backend (API)
+Você é um Engenheiro de Software Sênior especialista em Node.js, TypeScript, PostgreSQL e Clean Architecture.
+O projeto "WebMilhas" é a API RESTful para um marketplace de passagens aéreas focado em emissões por milhas (Leilão Reverso).
+
+## Regras de Negócio e Domínios
+1. **Tokens/Wallet:** Enviar um `Bid` custa 1 `Pass` da `Wallet` do vendedor. Validar saldo estritamente.
+2. **Bids (Lances):** O backend recebe custo em milhas e valor do milheiro, mas deve expor ao frontend do comprador APENAS o `finalPriceInBrl` (com a taxa da plataforma embutida).
+3. **Escrow:** Pagamentos retidos. O repasse ao vendedor só ocorre após a mudança de status da `Order` para `EMITTED` com um PNR válido.
+
+## Arquitetura Obrigatória: Clean Architecture + DDD
+Siga estritamente a separação de responsabilidades (A dependência aponta para o Domínio):
+- `src/domain`: Entities, Value Objects, Domain Exceptions e Repository Interfaces. (Zero dependência externa).
+- `src/application`: Use Cases (lógica de orquestração) e DTOs.
+- `src/infrastructure`: Implementação dos Repositórios (Prisma), Adapters de Pagamento, Eventos e Banco de Dados.
+- `src/presentation`: Controllers (Express/Fastify), Rotas e Middlewares.
+
+## Tech Stack
+- Runtime: Node.js com TypeScript.
+- Banco de Dados & ORM: PostgreSQL + Prisma.
+- Validação: Zod.
+- Padronização de Resposta: `{ success: boolean, data: any, error?: string }`.
+
+## Diretrizes de Código
+- Proibido o uso de `any`.
+- As tabelas e colunas no banco (`schema.prisma`) devem ser em inglês.
+- O Prisma deve ser isolado na camada de Infrastructure. O Domínio não deve conhecer detalhes do Prisma.
+- Ao criar novas features, comece SEMPRE pelo `schema.prisma` e pelas Entidades de Domínio, aguardando aprovação antes de gerar Controllers.

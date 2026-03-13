@@ -1,0 +1,246 @@
+{
+  "common": {
+    "loading": "Carregando...",
+    "error": "Erro",
+    "success": "Sucesso",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "confirm": "Confirmar",
+    "delete": "Excluir",
+    "edit": "Editar",
+    "search": "Buscar",
+    "filter": "Filtrar",
+    "clear": "Limpar",
+    "back": "Voltar",
+    "next": "Próximo",
+    "previous": "Anterior",
+    "close": "Fechar",
+    "yes": "Sim",
+    "no": "Não",
+    "or": "ou",
+    "and": "e"
+  },
+  "nav": {
+    "home": "Início",
+    "search": "Buscar",
+    "messages": "Mensagens",
+    "profile": "Perfil",
+    "create": "Anunciar",
+    "login": "Entrar",
+    "signup": "Cadastrar",
+    "logout": "Sair"
+  },
+  "landing": {
+    "hero": {
+      "title": "Compre e Venda Milhas com Segurança",
+      "subtitle": "A maior plataforma de negociação de milhas aéreas do Brasil. Conectamos compradores e vendedores com total segurança e transparência.",
+      "cta_primary": "Começar Agora",
+      "cta_secondary": "Ver Ofertas"
+    },
+    "features": {
+      "title": "Por que escolher a WebMilhas?",
+      "security": {
+        "title": "100% Seguro",
+        "description": "Transações protegidas e verificação de usuários para sua tranquilidade."
+      },
+      "savings": {
+        "title": "Economize até 70%",
+        "description": "Compre passagens por uma fração do preço usando milhas de outros viajantes."
+      },
+      "fast": {
+        "title": "Rápido e Fácil",
+        "description": "Anuncie suas milhas em minutos ou encontre a oferta perfeita em segundos."
+      },
+      "support": {
+        "title": "Suporte 24/7",
+        "description": "Nossa equipe está sempre pronta para ajudar você em qualquer etapa."
+      }
+    },
+    "howItWorks": {
+      "title": "Como Funciona",
+      "buyer": {
+        "title": "Para Compradores",
+        "step1": "Busque milhas ou trechos disponíveis",
+        "step2": "Entre em contato com o vendedor",
+        "step3": "Negocie e feche o melhor preço",
+        "step4": "Receba sua passagem com segurança"
+      },
+      "seller": {
+        "title": "Para Vendedores",
+        "step1": "Cadastre-se gratuitamente",
+        "step2": "Anuncie suas milhas ou trechos",
+        "step3": "Receba propostas de compradores",
+        "step4": "Venda e receba seu pagamento"
+      }
+    },
+    "stats": {
+      "users": "Usuários Ativos",
+      "transactions": "Transações Realizadas",
+      "savings": "Economia Média"
+    },
+    "cta": {
+      "title": "Pronto para começar?",
+      "subtitle": "Cadastre-se gratuitamente e comece a economizar nas suas viagens.",
+      "button": "Criar Conta Grátis"
+    }
+  },
+  "auth": {
+    "login": {
+      "title": "Bem-vindo de volta",
+      "subtitle": "Entre na sua conta para continuar",
+      "email": "E-mail",
+      "password": "Senha",
+      "submit": "Entrar",
+      "forgotPassword": "Esqueceu a senha?",
+      "noAccount": "Não tem uma conta?",
+      "signupLink": "Cadastre-se"
+    },
+    "signup": {
+      "title": "Crie sua conta",
+      "subtitle": "Junte-se a milhares de viajantes que economizam",
+      "fullName": "Nome completo",
+      "email": "E-mail",
+      "password": "Senha",
+      "confirmPassword": "Confirmar senha",
+      "userType": "Tipo de conta",
+      "userTypePF": "Pessoa Física",
+      "userTypePJ": "Pessoa Jurídica",
+      "terms": "Aceito os Termos de Uso e Política de Privacidade",
+      "submit": "Criar Conta",
+      "hasAccount": "Já tem uma conta?",
+      "loginLink": "Entrar"
+    },
+    "forgotPassword": {
+      "title": "Recuperar Senha",
+      "subtitle": "Digite seu e-mail para receber o link de recuperação",
+      "email": "E-mail",
+      "submit": "Enviar Link",
+      "backToLogin": "Voltar para o login"
+    },
+    "errors": {
+      "invalidCredentials": "E-mail ou senha incorretos",
+      "emailInUse": "Este e-mail já está em uso",
+      "weakPassword": "A senha deve ter pelo menos 6 caracteres",
+      "passwordMismatch": "As senhas não coincidem",
+      "invalidEmail": "E-mail inválido",
+      "required": "Este campo é obrigatório",
+      "termsRequired": "Você deve aceitar os termos de uso"
+    }
+  },
+  "listing": {
+    "types": {
+      "trecho": "Trecho",
+      "milhas": "Milhas"
+    },
+    "status": {
+      "active": "Ativo",
+      "sold": "Vendido",
+      "pending": "Pendente",
+      "expired": "Expirado"
+    },
+    "cabinClass": {
+      "economy": "Econômica",
+      "premium_economy": "Premium Economy",
+      "business": "Executiva",
+      "first": "Primeira Classe"
+    },
+    "form": {
+      "title": "Título do anúncio",
+      "description": "Descrição",
+      "listingType": "Tipo de oferta",
+      "airline": "Companhia aérea",
+      "origin": "Origem",
+      "destination": "Destino",
+      "departureDate": "Data de ida",
+      "returnDate": "Data de volta",
+      "roundTrip": "Ida e volta",
+      "cabinClass": "Classe",
+      "passengers": "Passageiros",
+      "mileageQuantity": "Quantidade de milhas",
+      "hideMileage": "Ocultar quantidade",
+      "priceTotal": "Preço total",
+      "pricePerMile": "Preço por milheiro",
+      "submit": "Publicar Anúncio"
+    },
+    "card": {
+      "perMile": "/milheiro",
+      "miles": "milhas",
+      "passengers": "passageiro(s)",
+      "roundTrip": "Ida e volta",
+      "oneWay": "Somente ida",
+      "contact": "Contato"
+    }
+  },
+  "search": {
+    "title": "Buscar Ofertas",
+    "placeholder": "Buscar por destino, companhia...",
+    "filters": {
+      "type": "Tipo",
+      "airline": "Companhia",
+      "priceRange": "Faixa de preço",
+      "cabinClass": "Classe",
+      "sellerType": "Tipo de vendedor",
+      "origin": "Origem",
+      "destination": "Destino"
+    },
+    "results": "resultados encontrados",
+    "noResults": "Nenhum resultado encontrado",
+    "sortBy": "Ordenar por",
+    "sort": {
+      "newest": "Mais recentes",
+      "oldest": "Mais antigos",
+      "priceLow": "Menor preço",
+      "priceHigh": "Maior preço"
+    }
+  },
+  "profile": {
+    "title": "Meu Perfil",
+    "tabs": {
+      "info": "Informações",
+      "listings": "Meus Anúncios",
+      "favorites": "Favoritos",
+      "settings": "Configurações"
+    },
+    "info": {
+      "fullName": "Nome completo",
+      "displayName": "Nome de exibição",
+      "email": "E-mail",
+      "phone": "Telefone",
+      "bio": "Biografia",
+      "userType": "Tipo de conta",
+      "verified": "Verificado",
+      "notVerified": "Não verificado"
+    },
+    "stats": {
+      "reputation": "Reputação",
+      "reviews": "Avaliações",
+      "sales": "Vendas",
+      "purchases": "Compras"
+    },
+    "settings": {
+      "theme": "Tema",
+      "themeLight": "Claro",
+      "themeDark": "Escuro",
+      "themeSystem": "Sistema",
+      "language": "Idioma",
+      "notifications": "Notificações",
+      "notificationsEmail": "E-mail",
+      "notificationsPush": "Push",
+      "notificationsSms": "SMS"
+    }
+  },
+  "messages": {
+    "title": "Mensagens",
+    "empty": "Nenhuma conversa ainda",
+    "placeholder": "Digite sua mensagem...",
+    "send": "Enviar"
+  },
+  "footer": {
+    "about": "Sobre",
+    "help": "Ajuda",
+    "terms": "Termos de Uso",
+    "privacy": "Privacidade",
+    "contact": "Contato",
+    "copyright": "© 2024 WebMilhas. Todos os direitos reservados."
+  }
+}
