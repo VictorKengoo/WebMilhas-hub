@@ -1,0 +1,10 @@
+---
+description: Mobile UI — ações principais na parte inferior
+globs: WebMilhas-mobile/**/*.tsx
+---
+
+# Ações no rodapé (mobile)
+
+- **Equilíbrio vertical:** Em fluxos curtos (escolha de perfil, redes sociais), use `ScrollView` com `contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', minHeight: '100%' }}` para o bloco não ficar colado no topo; mantenha padding inferior com safe area.
+- **Prioridade ao toque:** CTAs principais ainda podem ficar no fim do bloco (polegar); o grupo inteiro fica mais centralizado visualmente.
+- Formulários longos podem usar `ScrollView` + botão primário repetido no fim do scroll ou barra fixa inferior com teclado (`KeyboardAvoidingView`).
