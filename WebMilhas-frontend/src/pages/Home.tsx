@@ -10,10 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Search, Plane, Eye, Clock, DollarSign, Star, Coins, SlidersHorizontal } from 'lucide-react';
-import type { Database } from '@/integrations/supabase/types';
 import { useAirportCodes } from '@/hooks/useAirports';
 
-type ListingType = Database['public']['Enums']['listing_type'];
+type ListingType = 'trecho' | 'milhas' | string;
 type SortBy = 'recent' | 'views' | 'price_asc' | 'milheiro_asc' | 'top_rated';
 
 type TypeFilterId = 'all' | 'trechos' | 'milhas';

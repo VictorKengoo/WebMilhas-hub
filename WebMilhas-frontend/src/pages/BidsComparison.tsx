@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Plane, ArrowRight, Users, Calendar, Shield, MoreVertical, Trash2, Pencil, Minus, Plus } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Users, Calendar, MoreVertical, Trash2, Pencil, Minus, Plus } from 'lucide-react';
 import { AppLayout } from '@/components/AppLayout';
 import { AppHeader } from '@/components/AppHeader';
 import { BidCard } from '@/components/BidCard';
@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
+import { AirportSearch } from '@/components/AirportSearch';
 import { useTripRequest, useDeleteTripRequest, useUpdateTripRequest } from '@/hooks/useTripRequests';
 import { useBidsForRequest, useAcceptBid } from '@/hooks/useBids';
 
@@ -52,6 +53,8 @@ const cabinClasses = [
 const BidsComparison = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const shouldOpenEdit = searchParams.get('edit') === '1';
   const { data: request, isLoading: requestLoading } = useTripRequest(id || '');
   const { data: bids, isLoading: bidsLoading } = useBidsForRequest(id || '');
   const acceptBid = useAcceptBid();
@@ -60,6 +63,10 @@ const BidsComparison = () => {
 
   const [showDelete, setShowDelete] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  const [editOriginCode, setEditOriginCode] = useState('');
+  const [editOriginName, setEditOriginName] = useState('');
+  const [editDestinationCode, setEditDestinationCode] = useState('');
+  const [editDestinationName, setEditDestinationName] = useState('');
   const [editPassengers, setEditPassengers] = useState(1);
   const [editClass, setEditClass] = useState('economy');
   const [editNotes, setEditNotes] = useState('');
@@ -76,16 +83,30 @@ const BidsComparison = () => {
 
   const handleOpenEdit = () => {
     if (!request) return;
+    setEditOriginCode(request.origin_code);
+    setEditOriginName(request.origin_name);
+    setEditDestinationCode(request.destination_code);
+    setEditDestinationName(request.destination_name);
     setEditPassengers(request.passengers);
     setEditClass(request.cabin_class || 'economy');
     setEditNotes(request.notes || '');
     setShowEdit(true);
   };
 
+  useEffect(() => {
+    if (!request || !shouldOpenEdit || showEdit) return;
+    handleOpenEdit();
+    navigate(`/request/${request.id}/bids`, { replace: true });
+  }, [request, shouldOpenEdit, showEdit, navigate]);
+
   const handleSaveEdit = () => {
     if (!request) return;
     updateRequest.mutate({
       id: request.id,
+      origin_code: editOriginCode,
+      origin_name: editOriginName,
+      destination_code: editDestinationCode,
+      destination_name: editDestinationName,
       passengers: editPassengers,
       cabin_class: editClass,
       notes: editNotes || undefined,
@@ -185,16 +206,9 @@ const BidsComparison = () => {
       {/* Bids List */}
       <div className="flex-1 px-4 py-4 pb-24">
         <h2 className="text-base font-bold text-foreground mb-4">
-          {bids?.length || 0} {(bids?.length || 0) === 1 ? 'oferta recebida' : 'ofertas recebidas'}
+          {bids?.length || 0} {((bids?.length || 0) === 1 ? 'oferta recebida' : 'ofertas recebidas')}
         </h2>
-
-        {!bids || bids.length === 0 ? (
-          <div className="text-center py-12 rounded-2xl bg-secondary/30">
-            <Plane className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
-            <p className="text-muted-foreground font-medium">Nenhuma oferta ainda</p>
-            <p className="text-xs text-muted-foreground mt-1">Os milheiros serão notificados do seu pedido</p>
-          </div>
-        ) : (
+        {!!bids && bids.length > 0 && (
           <div className="space-y-3">
             {bids.map((bid, index) => (
               <BidCard
@@ -243,6 +257,32 @@ const BidsComparison = () => {
               <span className="font-bold text-foreground">{request.destination_code}</span>
               {' • '}
               {new Date(request.departure_date).toLocaleDateString('pt-BR')}
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">Origem</Label>
+                <AirportSearch
+                  value={editOriginCode}
+                  onSelect={(code, name) => {
+                    setEditOriginCode(code);
+                    setEditOriginName(name);
+                  }}
+                  placeholder="Selecione a origem"
+                  className="bg-secondary rounded-md"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">Destino</Label>
+                <AirportSearch
+                  value={editDestinationCode}
+                  onSelect={(code, name) => {
+                    setEditDestinationCode(code);
+                    setEditDestinationName(name);
+                  }}
+                  placeholder="Selecione o destino"
+                  className="bg-secondary rounded-md"
+                />
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">

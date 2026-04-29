@@ -12,11 +12,9 @@ import { cabinClassLabels, CabinClass } from '@/types';
 import { ReputationBadge } from './ReputationBadge';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import type { Tables } from '@/integrations/supabase/types';
+import type { ListingRow } from '@/types/listing';
 
-type ListingWithSeller = Tables<'listings'> & {
-  seller: Tables<'profiles'> | null;
-};
+type ListingWithSeller = ListingRow;
 
 interface ListingCardProps {
   listing: ListingWithSeller;

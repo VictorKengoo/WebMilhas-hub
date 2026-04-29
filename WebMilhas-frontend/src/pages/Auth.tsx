@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { z } from 'zod';
 import { Link } from 'react-router-dom';
-import { supabase } from '@/integrations/supabase/client';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
 type AccountRole = 'buyer' | 'seller';
@@ -117,27 +116,10 @@ const Auth = () => {
   };
 
   // Social login handlers
-  const handleSocialLogin = async (provider: 'google' | 'facebook' | 'apple') => {
-    setSocialLoading(provider);
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: {
-          redirectTo: `${window.location.origin}/home`,
-        },
-      });
-      if (error) {
-        toast.error(`Erro ao conectar com ${provider}`);
-        // Only log errors in development mode
-        if (import.meta.env.DEV) {
-          console.error('OAuth error:', error);
-        }
-      }
-    } catch (err) {
-      toast.error('Erro inesperado');
-    } finally {
-      setSocialLoading(null);
-    }
+  const handleSocialLogin = async (_provider: 'google' | 'facebook' | 'apple') => {
+    setSocialLoading('google');
+    toast.info('Login social desativado. Use e-mail e senha (conta única no servidor SQLite).');
+    setSocialLoading(null);
   };
 
   // Development dummy login
@@ -148,7 +130,15 @@ const Auth = () => {
     const { error } = await signIn('admin@webmilhas.dev', 'admin123');
     if (error) {
       // If login fails, try to create the account first
-      const { error: signUpError } = await signUp('admin@webmilhas.dev', 'admin123', 'Admin Dev', 'PF');
+      const { error: signUpError } = await signUp(
+        'admin@webmilhas.dev',
+        'admin123',
+        'Admin Dev',
+        'PF',
+        'buyer',
+        'admin123',
+        true
+      );
       if (signUpError && !signUpError.message.includes('already')) {
         toast.error('Erro ao criar conta de desenvolvimento');
         return;

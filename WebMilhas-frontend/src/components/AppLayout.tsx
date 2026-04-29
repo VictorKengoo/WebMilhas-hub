@@ -10,9 +10,15 @@ interface AppLayoutProps {
 
 export function AppLayout({ children, title, hideNav }: AppLayoutProps) {
   return (
-    <div className="h-[100dvh] bg-background flex flex-col overflow-hidden">
+    <div className="h-[100dvh] h-[100svh] bg-background flex flex-col overflow-hidden touch-manipulation">
       <AppHeader title={title} />
-      <main className="flex-1 min-h-0 overflow-y-auto">
+      <main
+        className={
+          hideNav
+            ? "flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain"
+            : "flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]"
+        }
+      >
         {children}
       </main>
       {!hideNav && <BottomNav />}

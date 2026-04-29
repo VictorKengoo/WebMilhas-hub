@@ -60,7 +60,7 @@ export function MyActiveRequests() {
   const [editClass, setEditClass] = useState('economy');
   const [editNotes, setEditNotes] = useState('');
 
-  const activeRequests = requests?.filter(r => r.status === 'open') || [];
+  const activeRequests = requests?.filter((r) => ['open', 'OPEN'].includes(r.status)) || [];
 
   const handleEdit = (request: TripRequest) => {
     setEditRequest(request);

@@ -134,7 +134,22 @@ export const useUpdateTripRequest = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, ...input }: { id: string; passengers?: number; cabin_class?: string; notes?: string }) => {
+    mutationFn: async ({
+      id,
+      ...input
+    }: {
+      id: string;
+      origin_code?: string;
+      origin_name?: string;
+      destination_code?: string;
+      destination_name?: string;
+      departure_date?: string;
+      return_date?: string | null;
+      is_round_trip?: boolean;
+      passengers?: number;
+      cabin_class?: string;
+      notes?: string;
+    }) => {
       const res = await apiFetch(`/trip-requests/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(input),

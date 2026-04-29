@@ -34,7 +34,7 @@ export function BottomNav() {
   const navItems = mode === 'seller' ? sellerNavItems : buyerNavItems;
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-background/95 backdrop-blur-lg safe-area-bottom">
+    <nav className="fixed bottom-0 left-0 right-0 z-50 w-full max-w-[430px] mx-auto bg-background/95 backdrop-blur-lg safe-area-bottom md:left-1/2 md:right-auto md:-translate-x-1/2">
       <div className="px-3 py-2">
         <div className="flex items-center justify-around h-16 px-2 bg-card rounded-2xl shadow-lg max-w-lg mx-auto" style={{ boxShadow: 'var(--shadow-lg)' }}>
           {navItems.map((item) => {

@@ -7,7 +7,6 @@ import { Plane } from 'lucide-react';
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import FloatingIcons from '@/components/FloatingIcons';
-
 const Landing = () => {
   const { t } = useTranslation();
   const { isAuthenticated, isInitialized } = useAuth();

@@ -7,6 +7,10 @@
 /* WebMilhas Design System - Aviation themed, trustworthy, clean */
 
 @layer base {
+  /* App instalado (PWA standalone): evita “pulo” da barra do sistema */
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
   :root {
     /* Sky Blue Theme - Trust & Lightness */
     --background: 210 40% 98%;

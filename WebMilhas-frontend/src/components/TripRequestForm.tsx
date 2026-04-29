@@ -64,6 +64,7 @@ export function TripRequestForm() {
   ];
   const [departureDateOpen, setDepartureDateOpen] = useState(false);
   const [returnDateOpen, setReturnDateOpen] = useState(false);
+  const [createdRequestId, setCreatedRequestId] = useState<string | null>(null);
 
   const form = useForm<TripRequestInput>({
     resolver: zodResolver(tripRequestSchema),
@@ -104,7 +105,7 @@ export function TripRequestForm() {
       },
       {
         onSuccess: (created) => {
-          navigate(`/request/${created.id}/bids`);
+          setCreatedRequestId(created.id);
         },
         onError: (err: Error) => {
           toast.error(err.message ?? 'Erro ao solicitar cotações');
@@ -217,7 +218,11 @@ export function TripRequestForm() {
                         </Button>
                       </FormControl>
                     </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0" align="start">
+                    <PopoverContent
+                      className="w-[320px] rounded-2xl border-border/60 bg-card p-2 shadow-xl"
+                      align="start"
+                      sideOffset={8}
+                    >
                       <Calendar
                         mode="single"
                         selected={field.value ? new Date(field.value + 'T00:00:00') : undefined}
@@ -265,7 +270,11 @@ export function TripRequestForm() {
                           </Button>
                         </FormControl>
                       </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0" align="start">
+                    <PopoverContent
+                      className="w-[320px] rounded-2xl border-border/60 bg-card p-2 shadow-xl"
+                      align="start"
+                      sideOffset={8}
+                    >
                         <Calendar
                           mode="single"
                           selected={field.value ? new Date(field.value + 'T00:00:00') : undefined}
@@ -402,6 +411,30 @@ export function TripRequestForm() {
             )}
             Solicitar Cotações
           </Button>
+
+          {createdRequestId && (
+            <div className="rounded-xl border border-primary/30 bg-primary/10 px-4 py-3">
+              <p className="text-sm font-semibold text-foreground">Pedido criado com sucesso</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Sua cotação está ativa. Você pode visualizar ou editar agora.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => navigate(`/request/${createdRequestId}/bids`)}
+                >
+                  Ver cotação
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => navigate(`/request/${createdRequestId}/bids?edit=1`)}
+                >
+                  Editar cotação
+                </Button>
+              </div>
+            </div>
+          )}
         </form>
       </Form>
     </div>

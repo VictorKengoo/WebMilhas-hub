@@ -6,10 +6,7 @@ export interface SavedAccount {
   email: string;
   displayName: string;
   avatarUrl: string | null;
-  /** Present when account was saved from Supabase OAuth (legacy). */
-  accessToken?: string;
-  refreshToken?: string;
-  /** True when account is from backend email login (no token switch; user must re-login). */
+  /** Contas salvas exigem novo login (sessão só no servidor / cookie). */
   backendSession?: boolean;
   savedAt: string;
 }
@@ -64,29 +61,7 @@ export const useSavedAccountsStore = create<SavedAccountsState>()(
         if (!account) {
           return { error: new Error('Conta não encontrada') };
         }
-        if (account.backendSession) {
-          return { error: null, requiresReLogin: true };
-        }
-        if (!account.accessToken || !account.refreshToken) {
-          get().removeAccount(id);
-          return { error: new Error('Sessão desta conta expirou') };
-        }
-        try {
-          const { supabase } = await import('@/integrations/supabase/client');
-          const { error } = await supabase.auth.setSession({
-            access_token: account.accessToken,
-            refresh_token: account.refreshToken,
-          });
-          if (error) {
-            if (error.message.includes('invalid') || error.message.includes('expired')) {
-              get().removeAccount(id);
-            }
-            return { error };
-          }
-          return { error: null };
-        } catch (err) {
-          return { error: err as Error };
-        }
+        return { error: null, requiresReLogin: true };
       },
 
       clearAllAccounts: () => {

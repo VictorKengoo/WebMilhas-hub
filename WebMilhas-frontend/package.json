@@ -13,10 +13,10 @@
     "frontend:dev": "vite",
     "frontend:build": "vite build",
     "frontend:lint": "eslint .",
-    "frontend:preview": "vite preview"
+    "frontend:preview": "vite preview",
+    "pwa:icons": "node scripts/generate-pwa-icons.mjs"
   },
   "devDependencies": {
-    "turbo": "^2.3.0",
     "@eslint/js": "^9.32.0",
     "@tailwindcss/typography": "^0.5.16",
     "@types/node": "^22.16.5",
@@ -28,12 +28,15 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
     "globals": "^15.15.0",
+    "jimp": "^1.6.0",
     "lovable-tagger": "^1.1.13",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.17",
+    "turbo": "^2.3.0",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.38.0",
-    "vite": "^7.2.7"
+    "vite": "^7.2.7",
+    "vite-plugin-pwa": "^1.2.0"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
