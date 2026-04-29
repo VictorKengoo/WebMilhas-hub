@@ -1,44 +1,30 @@
 import { useNavigate } from 'react-router-dom';
-import { Heart, Trash2, ShoppingBag } from 'lucide-react';
+import { Heart, ShoppingBag, Users, ArrowRight } from 'lucide-react';
 import { AppLayout } from '@/components/AppLayout';
-import { ListingCard } from '@/components/ListingCard';
-import { useUserFavorites, useToggleFavorite } from '@/hooks/useFavorites';
+import { useUserFavorites } from '@/hooks/useFavorites';
+import { useOpenTripRequests } from '@/hooks/useTripRequests';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { toast } from 'sonner';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog';
+import { useAppModeStore } from '@/stores/appModeStore';
 
 const Favorites = () => {
   const navigate = useNavigate();
+  const { mode } = useAppModeStore();
   const { data: favorites, isLoading } = useUserFavorites();
-  const toggleFavorite = useToggleFavorite();
+  const { data: openRequests, isLoading: isLoadingRequests } = useOpenTripRequests();
 
-  const handleRemoveFavorite = (listingId: string) => {
-    toggleFavorite.mutate(
-      { listingId, isFavorited: true },
-      {
-        onSuccess: () => {
-          toast.success('Removido dos favoritos');
-        },
-        onError: () => {
-          toast.error('Erro ao remover dos favoritos');
-        },
-      }
-    );
-  };
+  const isSellerMode = mode === 'seller';
+  const buyerFavoriteSellers = Array.from(
+    new Map(
+      (favorites || [])
+        .map((favorite) => (favorite as any).listing?.seller)
+        .filter(Boolean)
+        .map((seller: any) => [seller.id, seller])
+    ).values()
+  );
 
-  if (isLoading) {
+  if (isLoading || (isSellerMode && isLoadingRequests)) {
     return (
       <AppLayout>
         <div className="px-4 py-4">
@@ -56,7 +42,9 @@ const Favorites = () => {
     );
   }
 
-  const hasNoFavorites = !favorites || favorites.length === 0;
+  const hasNoFavorites = isSellerMode
+    ? !openRequests || openRequests.length === 0
+    : buyerFavoriteSellers.length === 0;
 
   return (
     <AppLayout>
@@ -65,13 +53,16 @@ const Favorites = () => {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-primary/10 flex items-center justify-center">
-              <Heart size={16} className="text-primary" />
+              {isSellerMode ? <ShoppingBag size={16} className="text-primary" /> : <Heart size={16} className="text-primary" />}
             </div>
-            <h1 className="text-lg font-bold text-foreground">Favoritos</h1>
+            <h1 className="text-lg font-bold text-foreground">
+              {isSellerMode ? 'Pedidos Favoritos' : 'Vendedores Favoritos'}
+            </h1>
           </div>
-          {favorites && favorites.length > 0 && (
+          {!hasNoFavorites && (
             <span className="text-sm text-muted-foreground bg-secondary px-3 py-1 rounded-full">
-              {favorites.length} {favorites.length === 1 ? 'item' : 'itens'}
+              {isSellerMode ? openRequests?.length || 0 : buyerFavoriteSellers.length}{' '}
+              {(isSellerMode ? openRequests?.length || 0 : buyerFavoriteSellers.length) === 1 ? 'item' : 'itens'}
             </span>
           )}
         </div>
@@ -88,51 +79,64 @@ const Favorites = () => {
                 Nenhum favorito ainda
               </h2>
               <p className="text-muted-foreground mb-6 max-w-xs mx-auto">
-                Salve os anúncios que você gostou clicando no coração para acompanhá-los aqui.
+                {isSellerMode
+                  ? 'Quando houver pedidos disponíveis, eles aparecerão aqui para acompanhamento.'
+                  : 'Favorite vendedores para acompanhar seus anúncios e reputação.'}
               </p>
-              <Button onClick={() => navigate('/search')} className="btn-sky">
+              <Button onClick={() => navigate(isSellerMode ? '/seller-opportunities' : '/sellers')} className="btn-sky">
                 <ShoppingBag size={18} className="mr-2" />
-                Explorar Anúncios
+                {isSellerMode ? 'Ver Pedidos' : 'Explorar Vendedores'}
               </Button>
             </CardContent>
           </Card>
         ) : (
           <div className="space-y-4">
-            {favorites.map((favorite) => (
-              <div key={favorite.id} className="relative group">
-                <ListingCard listing={favorite.listing} />
-                
-                {/* Remove Button */}
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button
-                      variant="destructive"
-                      size="icon"
-                      className="absolute top-4 right-4 h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity shadow-lg"
-                    >
-                      <Trash2 size={14} />
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Remover dos favoritos?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        Este anúncio será removido da sua lista de favoritos.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                      <AlertDialogAction
-                        onClick={() => handleRemoveFavorite(favorite.listing_id)}
-                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                      >
-                        Remover
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </div>
-            ))}
+            {isSellerMode
+              ? openRequests?.map((request) => (
+                  <Card
+                    key={request.id}
+                    className="cursor-pointer hover:bg-secondary/40 transition-colors"
+                    onClick={() => navigate(`/request/${request.id}/bids`)}
+                  >
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-foreground truncate">
+                            {request.origin_code} <ArrowRight size={14} className="inline text-primary mx-1" /> {request.destination_code}
+                          </p>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            {new Date(request.departure_date).toLocaleDateString('pt-BR')} • {request.passengers} pax
+                          </p>
+                        </div>
+                        <Button size="sm" variant="outline">Ver pedido</Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              : buyerFavoriteSellers.map((seller: any) => (
+                  <Card
+                    key={seller.id}
+                    className="cursor-pointer hover:bg-secondary/40 transition-colors"
+                    onClick={() => navigate(`/seller/${seller.id}`)}
+                  >
+                    <CardContent className="p-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-full bg-primary/10 flex items-center justify-center">
+                          <Users size={18} className="text-primary" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-semibold text-foreground truncate">
+                            {seller.display_name || seller.full_name || 'Vendedor'}
+                          </p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {seller.email || 'Ver perfil do vendedor'}
+                          </p>
+                        </div>
+                        <Button size="sm" variant="outline">Ver vendedor</Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
           </div>
         )}
       </div>

@@ -22,6 +22,7 @@ import SellerDashboard from "./pages/SellerDashboard";
 import MyListings from "./pages/MyListings";
 import SellerProfile from "./pages/SellerProfile";
 import SellerReviews from "./pages/SellerReviews";
+import Sellers from "./pages/Sellers";
 import Notifications from "./pages/Notifications";
 import MyPurchases from "./pages/MyPurchases";
 import MyReviews from "./pages/MyReviews";
@@ -30,6 +31,7 @@ import Help from "./pages/Help";
 import Pricing from "./pages/Pricing";
 import Wallet from "./pages/Wallet";
 import NotFound from "./pages/NotFound";
+import { AppMobileShell } from "./components/AppMobileShell";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -59,6 +61,7 @@ const AppContent = () => {
       <Route path="/order/:id" element={<ProtectedRoute><OrderTracking /></ProtectedRoute>} />
       <Route path="/seller/:id" element={<SellerProfile />} />
       <Route path="/seller/:id/reviews" element={<SellerReviews />} />
+      <Route path="/sellers" element={<Sellers />} />
       <Route path="/messages" element={<ProtectedRoute><Messages /></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
       <Route path="/favorites" element={<ProtectedRoute><Favorites /></ProtectedRoute>} />
@@ -82,7 +85,9 @@ const App = () => (
       <Toaster />
       <Sonner />
       <BrowserRouter>
-        <AppContent />
+        <AppMobileShell>
+          <AppContent />
+        </AppMobileShell>
       </BrowserRouter>
     </TooltipProvider>
   </QueryClientProvider>

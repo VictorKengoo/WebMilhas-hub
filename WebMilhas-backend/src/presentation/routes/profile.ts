@@ -9,6 +9,45 @@ const router = Router();
 
 router.use(optionalAuth);
 
+const sellersQuerySchema = z.object({
+  sort: z.enum(["rating", "sales", "reviews", "active"]).optional(),
+});
+
+router.get("/sellers", async (req, res: Response) => {
+  const parsed = sellersQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ message: "Parâmetros inválidos" });
+  }
+  const sort = parsed.data.sort ?? "rating";
+  const orderBy =
+    sort === "sales"
+      ? { totalSales: "desc" as const }
+      : sort === "reviews"
+        ? { totalReviews: "desc" as const }
+        : sort === "active"
+          ? { updatedAt: "desc" as const }
+          : { reputationScore: "desc" as const };
+
+  const sellers = await prisma.profile.findMany({
+    where: { preferredMode: "seller" },
+    orderBy,
+    take: 60,
+    include: {
+      listings: {
+        where: { status: "active" },
+        select: { id: true },
+      },
+    },
+  });
+
+  return res.json(
+    sellers.map((seller) => ({
+      ...mapProfileToApi(seller),
+      active_listings_count: seller.listings.length,
+    }))
+  );
+});
+
 router.get("/:id", async (req, res: Response) => {
   const profile = await prisma.profile.findUnique({
     where: { userId: req.params.id },

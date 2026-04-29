@@ -11,6 +11,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useAppModeStore } from '@/stores/appModeStore';
 import { useSellerListings } from '@/hooks/useListings';
 import { useUserFavorites } from '@/hooks/useFavorites';
+import { useOpenTripRequests } from '@/hooks/useTripRequests';
 const Profile = () => {
   const navigate = useNavigate();
   const {
@@ -28,13 +29,17 @@ const Profile = () => {
   const {
     data: favorites
   } = useUserFavorites();
+  const {
+    data: openRequests
+  } = useOpenTripRequests();
   const activeListings = listings?.filter(l => l.status === 'active') || [];
   const soldListings = listings?.filter(l => l.status === 'sold') || [];
+  const favoriteSellersCount = new Set((favorites || []).map((f) => ((f as any).listing?.seller?.id as string | undefined)).filter(Boolean)).size;
   const buyerMenuItems = [{
     icon: Heart,
-    label: 'Meus Favoritos',
+    label: 'Vendedores Favoritos',
     path: '/favorites',
-    count: favorites?.length || 0
+    count: favoriteSellersCount
   }, {
     icon: ShoppingBag,
     label: 'Minhas Compras',
@@ -49,6 +54,11 @@ const Profile = () => {
     path: '/settings'
   }];
   const sellerMenuItems = [{
+    icon: Heart,
+    label: 'Pedidos Favoritos',
+    path: '/favorites',
+    count: openRequests?.length || 0
+  }, {
     icon: LayoutDashboard,
     label: 'Dashboard',
     path: '/seller-dashboard'
@@ -148,8 +158,8 @@ const Profile = () => {
             </> : <>
               <Card>
                 <CardContent className="p-4 text-center">
-                  <p className="text-2xl font-bold text-primary">{favorites?.length || 0}</p>
-                  <p className="text-xs text-muted-foreground">Favoritos</p>
+                  <p className="text-2xl font-bold text-primary">{favoriteSellersCount}</p>
+                  <p className="text-xs text-muted-foreground">Vendedores favoritos</p>
                 </CardContent>
               </Card>
               <Card>
