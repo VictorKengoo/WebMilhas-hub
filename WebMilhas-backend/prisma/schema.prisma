@@ -7,6 +7,8 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// --- Ad lifecycle: OPEN | IN_NEGOTIATION | COMPLETED | EXPIRED | CANCELLED
+// Legacy: "open" treated as OPEN; migrate old "closed" as needed
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -36,7 +38,7 @@ model Profile {
   credits                 Int      @default(0)
   lancesBalance          Int      @default(5)
   hasUsedFreeAd          Boolean  @default(false)
-  notificationPreferences String? // JSON
+  notificationPreferences String?
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
@@ -55,6 +57,9 @@ model Profile {
   transactionsAsBuyer Transaction[]
   transactionsAsSeller Transaction[] @relation("TransactionSeller")
   lanceTransactions  LanceTransaction[]
+  tokenTransactions  TokenTransaction[]
+  negotiationMessages NegotiationMessage[]
+  paymentTransactions PaymentTransaction[]
 }
 
 model Listing {
@@ -86,49 +91,119 @@ model Listing {
   conversations   Conversation[]
   reviews        Review[]
   transactions   Transaction[]
+  paymentTransactions PaymentTransaction[]
 }
 
+/// Ad (buyer request). Bidding only when status = OPEN.
 model TripRequest {
-  id             String   @id @default(cuid())
-  buyerId        String
-  buyer          Profile  @relation(fields: [buyerId], references: [userId], onDelete: Cascade)
-  originCode     String
-  originName     String
-  destinationCode String
-  destinationName String
-  departureDate  String
-  returnDate     String?
-  isRoundTrip    Boolean  @default(false)
-  passengers     Int      @default(1)
-  cabinClass     String?  @default("economy")
-  tripType       String?  @default("nacional")
-  notes          String?
-  status         String   @default("open")
-  bidsCount      Int      @default(0)
-  expiresAt      DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                     String   @id @default(cuid())
+  buyerId                String
+  buyer                  Profile  @relation(fields: [buyerId], references: [userId], onDelete: Cascade)
+  originCode             String
+  originName             String
+  destinationCode        String
+  destinationName        String
+  departureDate          String
+  returnDate             String?
+  isRoundTrip            Boolean  @default(false)
+  passengers             Int      @default(1)
+  cabinClass             String?  @default("economy")
+  tripType               String?  @default("nacional")
+  notes                  String?
+  status                 String   @default("OPEN")
+  bidsCount              Int      @default(0)
+  expiresAt              DateTime?
+  lastBuyerInteractionAt DateTime @default(now())
+  completedAt            DateTime?
+  acceptedBidId          String?  @unique
+  acceptedBid            Bid?     @relation("AcceptedBidForAd", fields: [acceptedBidId], references: [id], onDelete: SetNull)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
-  bids   Bid[]
-  orders Order[]
+  bids               Bid[]              @relation("BidsForAd")
+  orders             Order[]
+  tokenTransactions  TokenTransaction[]
+  negotiationChats   NegotiationChat[]
+  tripReview         TripRequestReview?
 }
 
 model Bid {
-  id              String   @id @default(cuid())
-  tripRequestId   String
-  tripRequest     TripRequest @relation(fields: [tripRequestId], references: [id], onDelete: Cascade)
-  sellerId        String
-  seller          Profile  @relation(fields: [sellerId], references: [userId], onDelete: Cascade)
-  mileageQuantity Int
+  id               String   @id @default(cuid())
+  tripRequestId    String
+  tripRequest      TripRequest @relation("BidsForAd", fields: [tripRequestId], references: [id], onDelete: Cascade)
+  sellerId         String
+  seller           Profile  @relation(fields: [sellerId], references: [userId], onDelete: Cascade)
+  mileageQuantity  Int
   pricePerThousand Float
-  totalPrice      Float
-  platformFee     Float?   @default(0)
-  status          String   @default("pending")
-  ttlHours        Int?     @default(24)
-  expiresAt       DateTime
-  createdAt       DateTime @default(now())
+  totalPrice       Float
+  platformFee      Float?   @default(0)
+  /// pending | negotiation_active | negotiation_superseded (switch) | expired_ad
+  status           String   @default("pending")
+  ttlHours         Int?     @default(24)
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
 
-  order Order?
+  order              Order?
+  tokenTransaction   TokenTransaction?
+  negotiationChat    NegotiationChat?
+  acceptedOnAd       TripRequest? @relation("AcceptedBidForAd")
+}
+
+/// 1 token per bid: PENDING_ESCROW → CONSUMED (lead) or REFUNDED (resolution/timeout)
+model TokenTransaction {
+  id            String   @id @default(cuid())
+  userId        String
+  user          Profile  @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  bidId         String   @unique
+  bid           Bid      @relation(fields: [bidId], references: [id], onDelete: Cascade)
+  tripRequestId String
+  tripRequest   TripRequest @relation(fields: [tripRequestId], references: [id], onDelete: Cascade)
+  amount        Int      @default(1)
+  status        String   @default("PENDING_ESCROW")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  lanceDebitId  String?
+  lanceRefundId String?
+}
+
+/// Private chat per accepted bid; archived when buyer switches seller
+model NegotiationChat {
+  id            String   @id @default(cuid())
+  tripRequestId String
+  tripRequest   TripRequest @relation(fields: [tripRequestId], references: [id], onDelete: Cascade)
+  bidId         String   @unique
+  bid           Bid      @relation(fields: [bidId], references: [id], onDelete: Cascade)
+  buyerId       String
+  sellerId      String
+  status        String   @default("active")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  messages NegotiationMessage[]
+}
+
+model NegotiationMessage {
+  id        String   @id @default(cuid())
+  chatId    String
+  chat      NegotiationChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  senderId  String?
+  sender    Profile? @relation(fields: [senderId], references: [userId], onDelete: SetNull)
+  content   String
+  metadata  String?
+  createdAt DateTime @default(now())
+}
+
+/// Unlocks new ads for buyer after COMPLETED ad
+model TripRequestReview {
+  id            String   @id @default(cuid())
+  tripRequestId String   @unique
+  tripRequest   TripRequest @relation(fields: [tripRequestId], references: [id], onDelete: Cascade)
+  buyerId       String
+  sellerId      String
+  rating        Int
+  comment       String?
+  createdAt     DateTime @default(now())
 }
 
 model Order {
@@ -218,7 +293,7 @@ model Notification {
   message   String
   isRead    Boolean  @default(false)
   readAt    DateTime?
-  data      String?  // JSON
+  data      String?
   createdAt DateTime @default(now())
 }
 
@@ -248,5 +323,41 @@ model LanceTransaction {
   balanceAfter Int
   description String?
   referenceId String?
+  createdAt   DateTime @default(now())
+}
+
+/// Pagamentos (PagSeguro / mock). Crédito de lances só após status completed (webhook ou mock imediato).
+model PaymentTransaction {
+  id                 String    @id @default(cuid())
+  userId             String
+  user               Profile   @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  listingId          String?
+  listing            Listing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  amount             Float
+  paymentMethod      String
+  paymentGateway     String    @default("mock")
+  status             String    @default("pending")
+  description        String?
+  externalId         String?   @unique
+  pixQrCodeBase64    String?
+  pixCopyPaste       String?
+  boletoUrl          String?
+  cardLastDigits     String?
+  cardBrand          String?
+  installments       Int       @default(1)
+  expiresAt          DateTime?
+  paidAt             DateTime?
+  metadata           String?
+  lancesCredited     Int       @default(0)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model PaymentWebhookLog {
+  id          String   @id @default(cuid())
+  gateway     String
+  eventType   String
+  externalId  String?
+  payload     String
   createdAt   DateTime @default(now())
 }

@@ -1,77 +1,109 @@
 import { Router, Response } from "express";
 import { z } from "zod";
-import { supabaseAdmin } from "../../infrastructure/supabase";
-import { RequestWithAuth, optionalAuth, requireAuth } from "../middleware/auth";
+import { prisma } from "../../infrastructure/db";
+import { mapProfileToApi } from "../../infrastructure/mapProfile";
+import { optionalAuth, requireAuth } from "../middleware/auth";
+import type { RequestWithAuth } from "../middleware/auth";
 
 const router = Router();
-
 router.use(optionalAuth);
 
+const cuid = z.string().min(16).max(128);
+
+function stripHtml(s: string) {
+  return s.replace(/<[^>]*>/g, "").trim();
+}
+
 router.get("/given", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
-  const { data, error } = await supabaseAdmin
-    .from("reviews")
-    .select(`
-      *,
-      listing:listings(id, title, airline),
-      reviewed_user:profiles!reviews_reviewed_user_id_fkey(id, display_name, full_name, avatar_url),
-      reviewer:profiles!reviews_reviewer_id_fkey(id, display_name, full_name, avatar_url)
-    `)
-    .eq("reviewer_id", req.userId)
-    .order("created_at", { ascending: false });
-  if (error) return res.status(500).json({ message: error.message });
-  return res.json(data ?? []);
+  const list = await prisma.review.findMany({
+    where: { reviewerId: req.userId! },
+    orderBy: { createdAt: "desc" },
+    include: {
+      listing: { select: { id: true, title: true, airline: true } },
+      reviewedUser: true,
+      reviewer: true,
+    },
+  });
+  return res.json(
+    list.map((r) => ({
+      id: r.id,
+      listing_id: r.listingId,
+      reviewer_id: r.reviewerId,
+      reviewed_user_id: r.reviewedUserId,
+      rating: r.rating,
+      comment: r.comment,
+      seller_response: r.sellerResponse,
+      created_at: r.createdAt,
+      listing: r.listing,
+      reviewed_user: mapProfileToApi(r.reviewedUser),
+      reviewer: mapProfileToApi(r.reviewer),
+    }))
+  );
 });
 
 router.get("/user/:userId", async (req, res: Response) => {
-  if (!supabaseAdmin) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
-  const { data, error } = await supabaseAdmin
-    .from("reviews")
-    .select(`
-      *,
-      listing:listings(id, title, airline),
-      reviewed_user:profiles!reviews_reviewed_user_id_fkey(id, display_name, full_name, avatar_url),
-      reviewer:profiles!reviews_reviewer_id_fkey(id, display_name, full_name, avatar_url)
-    `)
-    .eq("reviewed_user_id", req.params.userId)
-    .order("created_at", { ascending: false });
-  if (error) return res.status(500).json({ message: error.message });
-  return res.json(data ?? []);
+  const userId = cuid.safeParse(req.params.userId);
+  if (!userId.success) return res.status(400).json({ message: "ID inválido" });
+  const list = await prisma.review.findMany({
+    where: { reviewedUserId: userId.data },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    include: {
+      listing: { select: { id: true, title: true, airline: true } },
+      reviewedUser: true,
+      reviewer: true,
+    },
+  });
+  return res.json(
+    list.map((r) => ({
+      id: r.id,
+      listing_id: r.listingId,
+      reviewer_id: r.reviewerId,
+      reviewed_user_id: r.reviewedUserId,
+      rating: r.rating,
+      comment: r.comment,
+      created_at: r.createdAt,
+      listing: r.listing,
+      reviewed_user: mapProfileToApi(r.reviewedUser),
+      reviewer: mapProfileToApi(r.reviewer),
+    }))
+  );
 });
 
 const createReviewSchema = z.object({
-  listing_id: z.string().uuid(),
-  reviewed_user_id: z.string().uuid(),
+  listing_id: cuid,
+  reviewed_user_id: cuid,
   rating: z.number().int().min(1).max(5),
   comment: z.string().max(1000).optional(),
 });
 
 router.post("/", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
   const parsed = createReviewSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Dados inválidos", errors: parsed.error.errors });
   }
-  const comment = parsed.data.comment?.replace(/<[^>]*>/g, "").trim() || null;
-  const { data, error } = await supabaseAdmin
-    .from("reviews")
-    .insert({
-      listing_id: parsed.data.listing_id,
-      reviewed_user_id: parsed.data.reviewed_user_id,
-      reviewer_id: req.userId,
-      rating: parsed.data.rating,
-      comment,
-    })
-    .select()
-    .single();
-  if (error) return res.status(400).json({ message: error.message });
-  return res.status(201).json(data);
+  const listing = await prisma.listing.findUnique({
+    where: { id: parsed.data.listing_id },
+    select: { sellerId: true },
+  });
+  if (!listing || listing.sellerId !== parsed.data.reviewed_user_id) {
+    return res.status(400).json({ message: "Anúncio ou vendedor inválido" });
+  }
+  const comment = parsed.data.comment ? stripHtml(parsed.data.comment).slice(0, 1000) || null : null;
+  try {
+    const data = await prisma.review.create({
+      data: {
+        listingId: parsed.data.listing_id,
+        reviewedUserId: parsed.data.reviewed_user_id,
+        reviewerId: req.userId!,
+        rating: parsed.data.rating,
+        comment,
+      },
+    });
+    return res.status(201).json(data);
+  } catch {
+    return res.status(400).json({ message: "Já existe avaliação para este anúncio" });
+  }
 });
 
 const updateReviewSchema = z.object({
@@ -80,31 +112,22 @@ const updateReviewSchema = z.object({
 });
 
 router.patch("/:id", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
+  const id = cuid.safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ message: "ID inválido" });
   const parsed = updateReviewSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Dados inválidos", errors: parsed.error.errors });
   }
-  const { data: review } = await supabaseAdmin
-    .from("reviews")
-    .select("reviewer_id")
-    .eq("id", req.params.id)
-    .single();
-  if (!review || (review as { reviewer_id: string }).reviewer_id !== req.userId) {
-    return res.status(403).json({ message: "Não autorizado" });
-  }
+  const review = await prisma.review.findFirst({
+    where: { id: id.data, reviewerId: req.userId! },
+  });
+  if (!review) return res.status(403).json({ message: "Não autorizado" });
   const updates: { rating?: number; comment?: string | null } = {};
   if (parsed.data.rating !== undefined) updates.rating = parsed.data.rating;
-  if (parsed.data.comment !== undefined) updates.comment = parsed.data.comment;
-  const { data, error } = await supabaseAdmin
-    .from("reviews")
-    .update(updates)
-    .eq("id", req.params.id)
-    .select()
-    .single();
-  if (error) return res.status(400).json({ message: error.message });
+  if (parsed.data.comment !== undefined) {
+    updates.comment = parsed.data.comment == null ? null : stripHtml(parsed.data.comment).slice(0, 1000) || null;
+  }
+  const data = await prisma.review.update({ where: { id: id.data }, data: updates });
   return res.json(data);
 });
 

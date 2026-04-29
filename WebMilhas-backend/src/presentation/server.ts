@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import { optionalAuth } from "./middleware/auth";
 import listingsRouter from "./routes/listings";
 import authRouter from "./routes/auth";
+import authOauthRouter from "./routes/authOauth";
 import paymentsRouter from "./routes/payments";
 import paywallRouter from "./routes/paywall";
 import lancesRouter from "./routes/lances";
@@ -19,6 +20,10 @@ import notificationsRouter from "./routes/notifications";
 import conversationsRouter from "./routes/conversations";
 import transactionsRouter from "./routes/transactions";
 import airportsRouter from "./routes/airports";
+import tripRequestReviewsRouter from "./routes/trip-request-reviews";
+import negotiationChatsRouter from "./routes/negotiation-chats";
+import { startAdTimeoutCron } from "../jobs/adTimeoutCron";
+import { apiRateLimiter, authRateLimiter } from "./middleware/security";
 
 const app = express();
 
@@ -28,9 +33,20 @@ if (process.env.NODE_ENV === "production" && (!process.env.JWT_SECRET || process
 }
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+const defaultOrigins = ["http://localhost:5173", "http://localhost:8080", "http://127.0.0.1:8080"];
+const corsList = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(",").map((s) => s.trim()).filter(Boolean)
+  : defaultOrigins;
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || "http://localhost:5173",
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (corsList.includes(origin)) return callback(null, true);
+      if (origin.startsWith("exp://")) return callback(null, true);
+      if (/^https?:\/\/192\.168\.\d+\.\d+:\d+$/.test(origin)) return callback(null, true);
+      if (/^https?:\/\/10\.\d+\.\d+\.\d+:\d+$/.test(origin)) return callback(null, true);
+      callback(null, false);
+    },
     credentials: true,
   })
 );
@@ -41,7 +57,9 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-app.use("/api/auth", authRouter);
+app.use("/api", apiRateLimiter);
+app.use("/api/auth", authRateLimiter, authRouter);
+app.use("/api/auth/oauth", authOauthRouter);
 app.use("/api/listings", optionalAuth, listingsRouter);
 app.use("/api/payments", paymentsRouter);
 app.use("/api/paywall", paywallRouter);
@@ -56,9 +74,12 @@ app.use("/api/notifications", notificationsRouter);
 app.use("/api/conversations", conversationsRouter);
 app.use("/api/transactions", transactionsRouter);
 app.use("/api/airports", airportsRouter);
+app.use("/api/trip-request-reviews", tripRequestReviewsRouter);
+app.use("/api/negotiation-chats", negotiationChatsRouter);
 
 const port = process.env.PORT || 4000;
 
 app.listen(port, () => {
   console.log(`Backend listening on port ${port}`);
+  startAdTimeoutCron();
 });

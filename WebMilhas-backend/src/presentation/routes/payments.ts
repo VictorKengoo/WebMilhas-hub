@@ -1,22 +1,24 @@
-import { Router } from "express";
+import { Router, Request, Response } from "express";
 import { z } from "zod";
 import { prisma } from "../../infrastructure/db";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import type { RequestWithAuth } from "../middleware/auth";
 import { LANCE_PACKAGES, SUBSCRIPTION_PLANS } from "../../application/lancesCatalog";
+import {
+  applyPaymentCompletion,
+  processPagSeguroWebhookPayload,
+} from "../../application/paymentWebhookService";
+import { paymentRateLimiter } from "../middleware/security";
 
 const router = Router();
-
 router.use(optionalAuth);
 
 const paymentCreateSchema = z.object({
   payment_method: z.enum(["pix", "credit_card", "boleto"]),
   amount: z.number().positive(),
-  description: z.string().optional(),
-  listing_id: z.string().optional(),
-  /** Pacote avulso: pkg_5 | pkg_10 | pkg_25 — valor deve bater com o catálogo */
+  description: z.string().max(500).optional(),
+  listing_id: z.string().min(16).max(128).optional(),
   package_id: z.enum(["pkg_5", "pkg_10", "pkg_25"]).optional(),
-  /** Plano: economica | executiva | primeira_classe */
   plan_id: z.enum(["economica", "executiva", "primeira_classe"]).optional(),
   card: z
     .object({
@@ -30,36 +32,80 @@ const paymentCreateSchema = z.object({
   installments: z.number().int().positive().max(24).optional(),
 });
 
-/** Credita lances só no servidor após validação de preço (fluxo mock). */
-async function creditLancesAfterPayment(
-  userId: string,
-  lances: number,
-  description: string
-): Promise<void> {
-  const profile = await prisma.profile.findUnique({
-    where: { userId },
-    select: { lancesBalance: true },
-  });
-  const current = profile?.lancesBalance ?? 0;
-  const newBalance = current + lances;
-  await prisma.$transaction([
-    prisma.profile.update({
-      where: { userId },
-      data: { lancesBalance: newBalance },
-    }),
-    prisma.lanceTransaction.create({
-      data: {
-        userId,
-        type: "add",
-        amount: lances,
-        balanceAfter: newBalance,
-        description,
-      },
-    }),
-  ]);
+function simulatePayment(method: string, amount: number) {
+  const externalId = `sim_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  if (method === "pix") {
+    const pixCode = `00020126580014br.gov.bcb.pix0136${externalId}5204000053039865802BR5913WebMilhas6008SAOPAULO62070503***6304`;
+    return {
+      status: "pending" as const,
+      external_id: externalId,
+      pix_qr_code_base64: null as string | null,
+      pix_copy_paste: pixCode,
+      boleto_url: null as string | null,
+      expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      card_brand: null as string | null,
+    };
+  }
+  if (method === "credit_card") {
+    return {
+      status: "completed" as const,
+      external_id: externalId,
+      pix_qr_code_base64: null,
+      pix_copy_paste: null,
+      boleto_url: null,
+      expires_at: null as string | null,
+      card_brand: "visa",
+    };
+  }
+  if (method === "boleto") {
+    return {
+      status: "pending" as const,
+      external_id: externalId,
+      pix_qr_code_base64: null,
+      pix_copy_paste: null,
+      boleto_url: `https://boleto.simulated.example/${externalId}`,
+      expires_at: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+      card_brand: null,
+    };
+  }
+  return {
+    status: "completed" as const,
+    external_id: externalId,
+    pix_qr_code_base64: null,
+    pix_copy_paste: null,
+    boleto_url: null,
+    expires_at: null,
+    card_brand: null,
+  };
 }
 
-router.post("/create", requireAuth, async (req: RequestWithAuth, res) => {
+function mapTxToApi(row: Awaited<ReturnType<typeof prisma.paymentTransaction.findUnique>> & object) {
+  const r = row as Record<string, unknown>;
+  return {
+    id: r.id,
+    user_id: r.userId,
+    listing_id: r.listingId,
+    amount: r.amount,
+    payment_method: r.paymentMethod,
+    payment_gateway: r.paymentGateway,
+    status: r.status,
+    description: r.description,
+    external_id: r.externalId,
+    pix_qr_code_base64: r.pixQrCodeBase64,
+    pix_copy_paste: r.pixCopyPaste,
+    boleto_url: r.boletoUrl,
+    card_last_digits: r.cardLastDigits,
+    card_brand: r.cardBrand,
+    installments: r.installments,
+    expires_at: r.expiresAt,
+    paid_at: r.paidAt,
+    lances_credited: r.lancesCredited,
+    created_at: r.createdAt,
+    updated_at: r.updatedAt,
+  };
+}
+
+router.post("/create", paymentRateLimiter, requireAuth, async (req: RequestWithAuth, res: Response) => {
   const parsed = paymentCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -70,113 +116,152 @@ router.post("/create", requireAuth, async (req: RequestWithAuth, res) => {
   }
 
   const userId = req.userId!;
-  let lancesToCredit = 0;
-  let creditDescription = parsed.data.description ?? "Pagamento";
-
+  let packageId: string | undefined;
+  let planId: string | undefined;
   if (parsed.data.package_id) {
     const pkg = LANCE_PACKAGES[parsed.data.package_id];
-    if (Math.abs(parsed.data.amount - pkg.price) > 0.01) {
-      return res.status(400).json({
-        success: false,
-        error: "Valor não confere com o pacote selecionado",
-      });
+    if (Math.abs(parsed.data.amount - pkg.price) > 0.02) {
+      return res.status(400).json({ success: false, error: "Valor não confere com o pacote" });
     }
-    lancesToCredit = pkg.lances;
-    creditDescription = pkg.description;
+    packageId = parsed.data.package_id;
   } else if (parsed.data.plan_id) {
     const plan = SUBSCRIPTION_PLANS[parsed.data.plan_id];
-    if (Math.abs(parsed.data.amount - plan.price) > 0.01) {
-      return res.status(400).json({
-        success: false,
-        error: "Valor não confere com o plano selecionado",
-      });
+    if (Math.abs(parsed.data.amount - plan.price) > 0.02) {
+      return res.status(400).json({ success: false, error: "Valor não confere com o plano" });
     }
-    lancesToCredit = plan.lances;
-    creditDescription = plan.description;
+    planId = parsed.data.plan_id;
   }
 
-  // TODO: integrar gateway real; só creditar após confirmação do webhook
-  const transactionId = `mock-tx-${userId.slice(0, 8)}-${Date.now()}`;
+  const sim = simulatePayment(parsed.data.payment_method, parsed.data.amount);
+  const metadata = JSON.stringify({ package_id: packageId ?? null, plan_id: planId ?? null });
+  const description =
+    parsed.data.description ??
+    (packageId
+      ? LANCE_PACKAGES[packageId].description
+      : planId
+        ? SUBSCRIPTION_PLANS[planId].description
+        : `Pagamento ${parsed.data.payment_method}`);
 
-  if (lancesToCredit > 0) {
-    try {
-      await creditLancesAfterPayment(userId, lancesToCredit, creditDescription);
-    } catch (e) {
-      console.error("creditLancesAfterPayment", e);
-      return res.status(500).json({ success: false, error: "Falha ao creditar lances" });
-    }
+  const row = await prisma.paymentTransaction.create({
+    data: {
+      userId,
+      listingId: parsed.data.listing_id ?? null,
+      amount: parsed.data.amount,
+      paymentMethod: parsed.data.payment_method,
+      paymentGateway: process.env.PAGSEGURO_TOKEN ? "pagseguro" : "mock",
+      status: sim.status,
+      description,
+      externalId: sim.external_id,
+      pixQrCodeBase64: sim.pix_qr_code_base64,
+      pixCopyPaste: sim.pix_copy_paste,
+      boletoUrl: sim.boleto_url,
+      cardLastDigits:
+        parsed.data.payment_method === "credit_card" && parsed.data.card
+          ? parsed.data.card.number.replace(/\D/g, "").slice(-4)
+          : null,
+      cardBrand: sim.card_brand,
+      installments: parsed.data.installments ?? 1,
+      expiresAt: sim.expires_at ? new Date(sim.expires_at) : null,
+      paidAt: sim.status === "completed" ? new Date() : null,
+      metadata,
+    },
+  });
+
+  if (sim.status === "completed") {
+    await prisma.paymentTransaction.update({
+      where: { id: row.id },
+      data: { status: "completed", paidAt: new Date() },
+    });
+    await applyPaymentCompletion(row.id);
   }
 
-  const transaction = {
-    id: transactionId,
-    status: "completed" as const,
-    amount: parsed.data.amount,
-    payment_method: parsed.data.payment_method,
-    payment_gateway: "mock-gateway",
-    external_id: null,
-    pix_qr_code_base64:
-      parsed.data.payment_method === "pix" ? "mock-qr-code-base64" : null,
-    pix_copy_paste:
-      parsed.data.payment_method === "pix" ? "mock-pix-copy-paste" : null,
-    boleto_url:
-      parsed.data.payment_method === "boleto"
-        ? "https://example.com/mock-boleto"
-        : null,
-    card_last_digits:
-      parsed.data.payment_method === "credit_card" && parsed.data.card
-        ? parsed.data.card.number.replace(/\D/g, "").slice(-4)
-        : null,
-    card_brand:
-      parsed.data.payment_method === "credit_card" ? "VISA" : null,
-    installments: parsed.data.installments ?? 1,
-    expires_at: null,
-    paid_at: new Date().toISOString(),
-    created_at: new Date().toISOString(),
-    lances_credited: lancesToCredit,
-  };
-
+  const fresh = await prisma.paymentTransaction.findUnique({ where: { id: row.id } });
   return res.status(201).json({
     success: true,
-    transaction,
+    transaction: mapTxToApi(fresh!),
     payment: {
-      status: "completed",
-      pix_copy_paste: transaction.pix_copy_paste ?? undefined,
-      pix_qr_code_base64: transaction.pix_qr_code_base64 ?? undefined,
-      boleto_url: transaction.boleto_url ?? undefined,
+      status: sim.status,
+      pix_copy_paste: sim.pix_copy_paste ?? undefined,
+      pix_qr_code_base64: sim.pix_qr_code_base64 ?? undefined,
+      boleto_url: sim.boleto_url ?? undefined,
     },
   });
 });
 
-router.get("/status/:transactionId", requireAuth, (req: RequestWithAuth, res) => {
-  const { transactionId } = req.params;
-  if (!transactionId || transactionId.length > 200 || !/^mock-tx-[\w-]+$/.test(transactionId)) {
-    return res.status(400).json({ success: false, error: "ID inválido" });
-  }
-  const prefix = `mock-tx-${req.userId!.slice(0, 8)}-`;
-  if (!transactionId.startsWith(prefix)) {
-    return res.status(404).json({ success: false, error: "Transação não encontrada" });
-  }
+router.get("/status/:transactionId", paymentRateLimiter, requireAuth, async (req: RequestWithAuth, res: Response) => {
+  const id = z.string().min(16).max(128).safeParse(req.params.transactionId);
+  if (!id.success) return res.status(400).json({ success: false, error: "ID inválido" });
+  const row = await prisma.paymentTransaction.findFirst({
+    where: { id: id.data, userId: req.userId! },
+  });
+  if (!row) return res.status(404).json({ success: false, error: "Transação não encontrada" });
+  return res.json({ success: true, transaction: mapTxToApi(row) });
+});
 
-  return res.json({
-    success: true,
-    transaction: {
-      id: transactionId,
-      status: "completed",
-      amount: 0,
-      payment_method: "pix",
-      payment_gateway: "mock-gateway",
-      external_id: null,
-      pix_qr_code_base64: null,
-      pix_copy_paste: null,
-      boleto_url: null,
-      card_last_digits: null,
-      card_brand: null,
-      installments: 1,
-      expires_at: null,
-      paid_at: new Date().toISOString(),
-      created_at: new Date().toISOString(),
+/**
+ * PagSeguro (e similares): configure URL no painel → POST com segredo no header.
+ * Header: X-Webhook-Secret: <PAGSEGURO_WEBHOOK_SECRET>
+ */
+function webhookAuth(req: Request): boolean {
+  const secret = process.env.PAGSEGURO_WEBHOOK_SECRET;
+  if (!secret || secret.length < 16) return false;
+  const sent =
+    (req.headers["x-webhook-secret"] as string) ||
+    (req.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "");
+  return sent === secret;
+}
+
+router.post("/webhook", async (req: Request, res: Response) => {
+  if (!webhookAuth(req)) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  let payload: Record<string, unknown>;
+  try {
+    payload =
+      typeof req.body === "object" && req.body !== null && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+  } catch {
+    return res.status(400).json({ error: "Invalid body" });
+  }
+  const gateway = (req.headers["x-gateway"] as string) || "pagseguro";
+  const ext = payload.id || payload.notificationCode || (payload.charges as unknown[])?.[0];
+  const externalId = typeof ext === "string" ? ext : (ext as { id?: string })?.id ?? null;
+  const payloadStr = JSON.stringify(payload).slice(0, 120_000);
+  await prisma.paymentWebhookLog.create({
+    data: {
+      gateway,
+      eventType: String(payload.event || payload.notificationType || "unknown").slice(0, 128),
+      externalId: externalId ? String(externalId).slice(0, 256) : null,
+      payload: payloadStr,
     },
   });
+  try {
+    if (gateway === "pagseguro") {
+      await processPagSeguroWebhookPayload(payload);
+    }
+  } catch (e) {
+    console.error("[webhook]", e);
+    return res.status(500).json({ error: "Processing failed" });
+  }
+  return res.status(200).json({ received: true });
+});
+
+/** Dev: confirma PIX/boleto mock (mesmo segredo do webhook). Body: { "external_id": "sim_..." } */
+router.post("/webhook/complete-mock", async (req: Request, res: Response) => {
+  if (!webhookAuth(req)) return res.status(401).json({ error: "Unauthorized" });
+  const ext = z.object({ external_id: z.string().min(8).max(256) }).safeParse(req.body);
+  if (!ext.success) return res.status(400).json({ error: "external_id obrigatório" });
+  const row = await prisma.paymentTransaction.findUnique({
+    where: { externalId: ext.data.external_id },
+  });
+  if (!row) return res.status(404).json({ error: "Transação não encontrada" });
+  await prisma.paymentTransaction.update({
+    where: { id: row.id },
+    data: { status: "completed", paidAt: new Date() },
+  });
+  await applyPaymentCompletion(row.id);
+  return res.json({ ok: true });
 });
 
 export default router;

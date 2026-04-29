@@ -70,7 +70,7 @@ function issueToken(userId: string, email: string): string {
   );
 }
 
-function mapProfileToPayload(profile: { userId: string; email: string; fullName: string; displayName: string | null; avatarUrl: string | null; phone: string | null; bio: string | null; userType: string; reputationScore: number; totalReviews: number; totalSales: number; totalPurchases: number; preferredLanguage: string; preferredTheme: string; preferredMode: string; subscriptionPlan: string; credits: number; lancesBalance: number; hasUsedFreeAd: boolean; notificationPreferences: string | null; createdAt: Date; updatedAt: Date }) {
+function mapProfileToPayload(profile: { userId: string; email: string; fullName: string | null; displayName: string | null; avatarUrl: string | null; phone: string | null; bio: string | null; userType: string; reputationScore: number; totalReviews: number; totalSales: number; totalPurchases: number; preferredLanguage: string; preferredTheme: string; preferredMode: string; subscriptionPlan: string; credits: number; lancesBalance: number; hasUsedFreeAd: boolean; notificationPreferences: string | null; createdAt: Date; updatedAt: Date }) {
   return {
     id: profile.userId,
     email: profile.email,

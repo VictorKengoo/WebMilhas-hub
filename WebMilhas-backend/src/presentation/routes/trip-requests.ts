@@ -4,8 +4,12 @@ import { prisma } from "../../infrastructure/db";
 import { mapProfileToApi } from "../../infrastructure/mapProfile";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import type { RequestWithAuth } from "../middleware/auth";
+import { requireBuyerCanCreateAd } from "../middleware/buyerCanCreateAd";
+import { AD_STATUS } from "../../application/escrowService";
 
 const router = Router();
+
+const OPEN_STATUSES = [AD_STATUS.OPEN, "open"];
 
 router.use(optionalAuth);
 
@@ -97,7 +101,7 @@ router.get("/my", requireAuth, async (req: RequestWithAuth, res: Response) => {
 
 router.get("/open", async (_req, res: Response) => {
   const list = await prisma.tripRequest.findMany({
-    where: { status: "open" },
+    where: { status: { in: OPEN_STATUSES } },
     orderBy: { createdAt: "desc" },
     include: { buyer: true },
   });
@@ -112,7 +116,7 @@ router.get("/:id", async (req, res: Response) => {
   return res.json(mapTripRequest(tr));
 });
 
-router.post("/", requireAuth, async (req: RequestWithAuth, res: Response) => {
+router.post("/", requireAuth, requireBuyerCanCreateAd, async (req: RequestWithAuth, res: Response) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Dados inválidos", errors: parsed.error.errors });
@@ -139,6 +143,8 @@ router.post("/", requireAuth, async (req: RequestWithAuth, res: Response) => {
   const tr = await prisma.tripRequest.create({
     data: {
       buyerId: req.userId!,
+      status: AD_STATUS.OPEN,
+      lastBuyerInteractionAt: new Date(),
       originCode: parsed.data.origin_code,
       originName: parsed.data.origin_name,
       destinationCode: parsed.data.destination_code,
@@ -157,6 +163,13 @@ router.post("/", requireAuth, async (req: RequestWithAuth, res: Response) => {
 
 router.patch("/:id", requireAuth, async (req: RequestWithAuth, res: Response) => {
   const updateSchema = z.object({
+    origin_code: z.string().min(3).optional(),
+    origin_name: z.string().min(2).optional(),
+    destination_code: z.string().min(3).optional(),
+    destination_name: z.string().min(2).optional(),
+    departure_date: z.string().optional(),
+    return_date: z.string().nullable().optional(),
+    is_round_trip: z.boolean().optional(),
     passengers: z.number().int().positive().optional(),
     cabin_class: z.string().optional(),
     notes: z.string().optional(),
@@ -167,18 +180,41 @@ router.patch("/:id", requireAuth, async (req: RequestWithAuth, res: Response) =>
   }
   const existing = await prisma.tripRequest.findUnique({
     where: { id: req.params.id },
-    select: { buyerId: true },
+    select: { buyerId: true, departureDate: true, returnDate: true, isRoundTrip: true },
   });
   if (!existing || existing.buyerId !== req.userId) {
     return res.status(403).json({ message: "Não autorizado" });
   }
+  const nextDeparture = parsed.data.departure_date ?? existing.departureDate;
+  const nextReturn = parsed.data.return_date !== undefined ? parsed.data.return_date : existing.returnDate;
+  const nextRoundTrip = parsed.data.is_round_trip ?? existing.isRoundTrip;
+  if (nextRoundTrip && !nextReturn) {
+    return res.status(400).json({ message: "Data de volta é obrigatória para ida e volta" });
+  }
+  if (nextReturn) {
+    const depDate = new Date(nextDeparture);
+    const retDate = new Date(nextReturn);
+    if (retDate.getTime() < depDate.getTime()) {
+      return res.status(400).json({ message: "Data de volta deve ser igual ou posterior à data de ida" });
+    }
+  }
   const data: Record<string, unknown> = {};
+  if (parsed.data.origin_code !== undefined) data.originCode = parsed.data.origin_code;
+  if (parsed.data.origin_name !== undefined) data.originName = parsed.data.origin_name;
+  if (parsed.data.destination_code !== undefined) data.destinationCode = parsed.data.destination_code;
+  if (parsed.data.destination_name !== undefined) data.destinationName = parsed.data.destination_name;
+  if (parsed.data.departure_date !== undefined) data.departureDate = parsed.data.departure_date;
+  if (parsed.data.return_date !== undefined) data.returnDate = parsed.data.return_date;
+  if (parsed.data.is_round_trip !== undefined) data.isRoundTrip = parsed.data.is_round_trip;
   if (parsed.data.passengers !== undefined) data.passengers = parsed.data.passengers;
   if (parsed.data.cabin_class !== undefined) data.cabinClass = parsed.data.cabin_class;
   if (parsed.data.notes !== undefined) data.notes = parsed.data.notes;
   const tr = await prisma.tripRequest.update({
     where: { id: req.params.id },
-    data: data as Parameters<typeof prisma.tripRequest.update>[0]["data"],
+    data: {
+      ...(data as object),
+      lastBuyerInteractionAt: new Date(),
+    } as Parameters<typeof prisma.tripRequest.update>[0]["data"],
   });
   return res.json(mapTripRequest(tr));
 });

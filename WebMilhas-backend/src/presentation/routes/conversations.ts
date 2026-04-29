@@ -1,260 +1,274 @@
 import { Router, Response } from "express";
 import { z } from "zod";
-import { supabaseAdmin } from "../../infrastructure/supabase";
-import { RequestWithAuth, optionalAuth, requireAuth } from "../middleware/auth";
+import { prisma } from "../../infrastructure/db";
+import { mapProfileToApi } from "../../infrastructure/mapProfile";
+import { optionalAuth, requireAuth } from "../middleware/auth";
+import type { RequestWithAuth } from "../middleware/auth";
 
 const router = Router();
-
 router.use(optionalAuth);
 
+const cuid = z.string().min(16).max(128);
+
 router.get("/", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
-  const { data: conversations, error } = await supabaseAdmin
-    .from("conversations")
-    .select(`
-      id,
-      listing_id,
-      buyer_id,
-      seller_id,
-      created_at,
-      last_message_at,
-      listing:listings(id, title, price_total, listing_type, origin_code, destination_code, airline)
-    `)
-    .or(`buyer_id.eq.${req.userId},seller_id.eq.${req.userId}`)
-    .order("last_message_at", { ascending: false, nullsFirst: false });
-  if (error) return res.status(500).json({ message: error.message });
-  if (!conversations?.length) return res.json([]);
-
-  const otherUserIds = [
-    ...new Set(
-      conversations.map((c: { buyer_id: string; seller_id: string }) =>
-        c.buyer_id === req.userId ? c.seller_id : c.buyer_id
-      )
-    ),
-  ];
-  const convIds = conversations.map((c: { id: string }) => c.id);
-
-  const [profilesResult, messagesResult, unreadResult] = await Promise.all([
-    supabaseAdmin
-      .from("profiles")
-      .select("id, display_name, full_name, avatar_url")
-      .in("id", otherUserIds),
-    supabaseAdmin
-      .from("messages")
-      .select("conversation_id, content, created_at, sender_id")
-      .in("conversation_id", convIds)
-      .order("created_at", { ascending: false }),
-    supabaseAdmin
-      .from("messages")
-      .select("conversation_id")
-      .in("conversation_id", convIds)
-      .eq("is_read", false)
-      .neq("sender_id", req.userId!),
-  ]);
-
-  const profileMap = new Map((profilesResult.data || []).map((p: { id: string }) => [p.id, p]));
-  const lastMessageMap = new Map<string, { content: string; created_at: string; sender_id: string }>();
-  for (const msg of messagesResult.data || []) {
-    const m = msg as { conversation_id: string; content: string; created_at: string; sender_id: string };
-    if (!lastMessageMap.has(m.conversation_id)) lastMessageMap.set(m.conversation_id, m);
-  }
-  const unreadCountMap = new Map<string, number>();
-  for (const msg of unreadResult.data || []) {
-    const m = msg as { conversation_id: string };
-    unreadCountMap.set(m.conversation_id, (unreadCountMap.get(m.conversation_id) || 0) + 1);
-  }
-
-  const result = conversations.map((conv: Record<string, unknown>) => {
-    const otherUserId =
-      conv.buyer_id === req.userId ? (conv.seller_id as string) : (conv.buyer_id as string);
-    return {
-      ...conv,
-      other_user: profileMap.get(otherUserId) || {
-        id: otherUserId,
-        display_name: null,
-        full_name: null,
-        avatar_url: null,
+  const uid = req.userId!;
+  const conversations = await prisma.conversation.findMany({
+    where: { OR: [{ buyerId: uid }, { sellerId: uid }] },
+    orderBy: { lastMessageAt: "desc" },
+    include: {
+      listing: {
+        select: {
+          id: true,
+          title: true,
+          priceTotal: true,
+          listingType: true,
+          originCode: true,
+          destinationCode: true,
+          airline: true,
+        },
       },
-      last_message: lastMessageMap.get(conv.id as string),
-      unread_count: unreadCountMap.get(conv.id as string) || 0,
+    },
+  });
+  const convIds = conversations.map((c) => c.id);
+  const otherIds = [...new Set(conversations.map((c) => (c.buyerId === uid ? c.sellerId : c.buyerId)))];
+  const [profiles, allMessages, unreadGroups] = await Promise.all([
+    prisma.profile.findMany({ where: { userId: { in: otherIds } } }),
+    convIds.length
+      ? prisma.message.findMany({
+          where: { conversationId: { in: convIds } },
+          orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve([]),
+    prisma.message.groupBy({
+      by: ["conversationId"],
+      where: {
+        conversationId: { in: convIds },
+        isRead: false,
+        senderId: { not: uid },
+      },
+      _count: true,
+    }),
+  ]);
+  const profileMap = new Map(profiles.map((p) => [p.userId, p]));
+  const lastMap = new Map<string, (typeof allMessages)[0]>();
+  for (const m of allMessages) {
+    if (!lastMap.has(m.conversationId)) lastMap.set(m.conversationId, m);
+  }
+  const unreadMap = new Map(unreadGroups.map((g) => [g.conversationId, g._count]));
+
+  const result = conversations.map((conv) => {
+    const otherUserId = conv.buyerId === uid ? conv.sellerId : conv.buyerId;
+    const last = lastMap.get(conv.id);
+    return {
+      id: conv.id,
+      listing_id: conv.listingId,
+      buyer_id: conv.buyerId,
+      seller_id: conv.sellerId,
+      created_at: conv.createdAt,
+      last_message_at: conv.lastMessageAt,
+      listing: conv.listing,
+      other_user: profileMap.get(otherUserId)
+        ? mapProfileToApi(profileMap.get(otherUserId)!)
+        : { id: otherUserId, display_name: null, full_name: null, avatar_url: null },
+      last_message: last
+        ? { content: last.content, created_at: last.createdAt, sender_id: last.senderId }
+        : null,
+      unread_count: unreadMap.get(conv.id) ?? 0,
     };
   });
   return res.json(result);
 });
 
 router.get("/:id", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
-  const { data, error } = await supabaseAdmin
-    .from("conversations")
-    .select(`
-      id,
-      listing_id,
-      buyer_id,
-      seller_id,
-      created_at,
-      listing:listings(id, title, price_total, listing_type, origin_code, destination_code, airline, seller_id)
-    `)
-    .eq("id", req.params.id)
-    .single();
-  if (error || !data) return res.status(404).json({ message: "Conversa não encontrada" });
-  const conv = data as { buyer_id: string; seller_id: string };
-  if (conv.buyer_id !== req.userId && conv.seller_id !== req.userId) {
+  const id = cuid.safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ message: "ID inválido" });
+  const conv = await prisma.conversation.findUnique({
+    where: { id: id.data },
+    include: {
+      listing: {
+        select: {
+          id: true,
+          title: true,
+          priceTotal: true,
+          listingType: true,
+          originCode: true,
+          destinationCode: true,
+          airline: true,
+          sellerId: true,
+        },
+      },
+    },
+  });
+  if (!conv) return res.status(404).json({ message: "Conversa não encontrada" });
+  if (conv.buyerId !== req.userId && conv.sellerId !== req.userId) {
     return res.status(403).json({ message: "Não autorizado" });
   }
-  const otherUserId = conv.buyer_id === req.userId ? conv.seller_id : conv.buyer_id;
-  const { data: otherUser } = await supabaseAdmin
-    .from("profiles")
-    .select("id, display_name, full_name, avatar_url")
-    .eq("id", otherUserId)
-    .single();
-  return res.json({ ...data, other_user: otherUser });
+  const otherUserId = conv.buyerId === req.userId! ? conv.sellerId : conv.buyerId;
+  const otherUser = await prisma.profile.findUnique({ where: { userId: otherUserId } });
+  return res.json({
+    ...conv,
+    other_user: otherUser ? mapProfileToApi(otherUser) : null,
+  });
 });
 
-router.get("/:id/messages", async (req, res: Response) => {
-  if (!supabaseAdmin) {
-    return res.status(500).json({ message: "Serviço indisponível" });
+router.get("/:id/messages", requireAuth, async (req: RequestWithAuth, res: Response) => {
+  const id = cuid.safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ message: "ID inválido" });
+  const conv = await prisma.conversation.findUnique({
+    where: { id: id.data },
+    select: { buyerId: true, sellerId: true },
+  });
+  if (!conv) return res.status(404).json({ message: "Conversa não encontrada" });
+  if (conv.buyerId !== req.userId && conv.sellerId !== req.userId) {
+    return res.status(403).json({ message: "Não autorizado" });
   }
-  const { data, error } = await supabaseAdmin
-    .from("messages")
-    .select("*")
-    .eq("conversation_id", req.params.id)
-    .order("created_at", { ascending: true });
-  if (error) return res.status(500).json({ message: error.message });
-  return res.json(data ?? []);
+  const messages = await prisma.message.findMany({
+    where: { conversationId: id.data },
+    orderBy: { createdAt: "asc" },
+  });
+  return res.json(
+    messages.map((m) => ({
+      id: m.id,
+      conversation_id: m.conversationId,
+      sender_id: m.senderId,
+      content: m.content,
+      is_read: m.isRead,
+      read_at: m.readAt,
+      created_at: m.createdAt,
+    }))
+  );
 });
 
 const sendMessageSchema = z.object({
-  conversationId: z.string().uuid(),
-  content: z.string().min(1),
+  conversationId: cuid,
+  content: z.string().min(1).max(8000),
 });
 
 router.post("/messages", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
   const parsed = sendMessageSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Dados inválidos", errors: parsed.error.errors });
   }
-  const { data: conv } = await supabaseAdmin
-    .from("conversations")
-    .select("buyer_id, seller_id")
-    .eq("id", parsed.data.conversationId)
-    .single();
+  const conv = await prisma.conversation.findUnique({
+    where: { id: parsed.data.conversationId },
+    select: { buyerId: true, sellerId: true },
+  });
   if (!conv) return res.status(404).json({ message: "Conversa não encontrada" });
-  const c = conv as { buyer_id: string; seller_id: string };
-  if (c.buyer_id !== req.userId && c.seller_id !== req.userId) {
+  if (conv.buyerId !== req.userId && conv.sellerId !== req.userId) {
     return res.status(403).json({ message: "Não autorizado" });
   }
-  const { data, error } = await supabaseAdmin
-    .from("messages")
-    .insert({
-      conversation_id: parsed.data.conversationId,
-      sender_id: req.userId,
-      content: parsed.data.content,
-    })
-    .select()
-    .single();
-  if (error) return res.status(400).json({ message: error.message });
-  return res.status(201).json(data);
+  const content = parsed.data.content.replace(/<[^>]*>/g, "").slice(0, 8000);
+  const msg = await prisma.$transaction(async (tx) => {
+    const m = await tx.message.create({
+      data: {
+        conversationId: parsed.data.conversationId,
+        senderId: req.userId!,
+        content,
+      },
+    });
+    await tx.conversation.update({
+      where: { id: parsed.data.conversationId },
+      data: { lastMessageAt: new Date() },
+    });
+    return m;
+  });
+  return res.status(201).json({
+    id: msg.id,
+    conversation_id: msg.conversationId,
+    sender_id: msg.senderId,
+    content: msg.content,
+    created_at: msg.createdAt,
+  });
 });
 
-const startConversationSchema = z.object({
-  listingId: z.string().uuid(),
-  sellerId: z.string().uuid(),
+const startSchema = z.object({
+  listingId: cuid,
+  sellerId: cuid,
 });
 
 router.post("/start", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
-  const parsed = startConversationSchema.safeParse(req.body);
+  const parsed = startSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Dados inválidos", errors: parsed.error.errors });
   }
-  const { data: existing } = await supabaseAdmin
-    .from("conversations")
-    .select("id")
-    .eq("listing_id", parsed.data.listingId)
-    .eq("buyer_id", req.userId)
-    .eq("seller_id", parsed.data.sellerId)
-    .maybeSingle();
-  if (existing) return res.json({ id: (existing as { id: string }).id, isNew: false });
-  const { data, error } = await supabaseAdmin
-    .from("conversations")
-    .insert({
-      listing_id: parsed.data.listingId,
-      buyer_id: req.userId,
-      seller_id: parsed.data.sellerId,
-    })
-    .select()
-    .single();
-  if (error) return res.status(400).json({ message: error.message });
-  return res.status(201).json({ id: (data as { id: string }).id, isNew: true });
+  const listing = await prisma.listing.findUnique({
+    where: { id: parsed.data.listingId },
+    select: { sellerId: true },
+  });
+  if (!listing) return res.status(404).json({ message: "Anúncio não encontrado" });
+  if (listing.sellerId === req.userId) {
+    return res.status(400).json({ message: "Não é possível conversar consigo mesmo" });
+  }
+  if (listing.sellerId !== parsed.data.sellerId) {
+    return res.status(400).json({ message: "Vendedor não confere com o anúncio" });
+  }
+  const existing = await prisma.conversation.findUnique({
+    where: {
+      listingId_buyerId_sellerId: {
+        listingId: parsed.data.listingId,
+        buyerId: req.userId!,
+        sellerId: parsed.data.sellerId,
+      },
+    },
+  });
+  if (existing) return res.json({ id: existing.id, isNew: false });
+  const created = await prisma.conversation.create({
+    data: {
+      listingId: parsed.data.listingId,
+      buyerId: req.userId!,
+      sellerId: parsed.data.sellerId,
+    },
+  });
+  return res.status(201).json({ id: created.id, isNew: true });
 });
 
 router.post("/:id/read", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
+  const id = cuid.safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ message: "ID inválido" });
+  const conv = await prisma.conversation.findUnique({
+    where: { id: id.data },
+    select: { buyerId: true, sellerId: true },
+  });
+  if (!conv || (conv.buyerId !== req.userId && conv.sellerId !== req.userId)) {
+    return res.status(403).json({ message: "Não autorizado" });
   }
-  const { error } = await supabaseAdmin
-    .from("messages")
-    .update({ is_read: true, read_at: new Date().toISOString() })
-    .eq("conversation_id", req.params.id)
-    .neq("sender_id", req.userId!)
-    .eq("is_read", false);
-  if (error) return res.status(500).json({ message: error.message });
+  await prisma.message.updateMany({
+    where: {
+      conversationId: id.data,
+      senderId: { not: req.userId! },
+      isRead: false,
+    },
+    data: { isRead: true, readAt: new Date() },
+  });
   return res.status(204).send();
 });
 
-const editMessageSchema = z.object({
-  content: z.string().min(1),
-});
+const editMessageSchema = z.object({ content: z.string().min(1).max(8000) });
 
 router.patch("/messages/:messageId", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
+  const messageId = cuid.safeParse(req.params.messageId);
+  if (!messageId.success) return res.status(400).json({ message: "ID inválido" });
   const parsed = editMessageSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ message: "Dados inválidos", errors: parsed.error.errors });
-  }
-  const { data: msg } = await supabaseAdmin
-    .from("messages")
-    .select("sender_id")
-    .eq("id", req.params.messageId)
-    .single();
-  if (!msg || (msg as { sender_id: string }).sender_id !== req.userId) {
-    return res.status(403).json({ message: "Não autorizado" });
-  }
-  const { data, error } = await supabaseAdmin
-    .from("messages")
-    .update({ content: parsed.data.content })
-    .eq("id", req.params.messageId)
-    .select()
-    .single();
-  if (error) return res.status(400).json({ message: error.message });
-  return res.json(data);
+  if (!parsed.success) return res.status(400).json({ message: "Dados inválidos" });
+  const msg = await prisma.message.findUnique({
+    where: { id: messageId.data },
+    include: { conversation: true },
+  });
+  if (!msg || msg.senderId !== req.userId) return res.status(403).json({ message: "Não autorizado" });
+  const content = parsed.data.content.replace(/<[^>]*>/g, "").slice(0, 8000);
+  const updated = await prisma.message.update({
+    where: { id: messageId.data },
+    data: { content },
+  });
+  return res.json(updated);
 });
 
 router.delete("/messages/:messageId", requireAuth, async (req: RequestWithAuth, res: Response) => {
-  if (!supabaseAdmin || !req.userId) {
-    return res.status(500).json({ message: "Serviço indisponível" });
-  }
-  const { data: msg } = await supabaseAdmin
-    .from("messages")
-    .select("sender_id, conversation_id")
-    .eq("id", req.params.messageId)
-    .single();
-  if (!msg || (msg as { sender_id: string }).sender_id !== req.userId) {
-    return res.status(403).json({ message: "Não autorizado" });
-  }
-  const { error } = await supabaseAdmin.from("messages").delete().eq("id", req.params.messageId);
-  if (error) return res.status(500).json({ message: error.message });
+  const messageId = cuid.safeParse(req.params.messageId);
+  if (!messageId.success) return res.status(400).json({ message: "ID inválido" });
+  const msg = await prisma.message.findUnique({ where: { id: messageId.data } });
+  if (!msg || msg.senderId !== req.userId) return res.status(403).json({ message: "Não autorizado" });
+  await prisma.message.delete({ where: { id: messageId.data } });
   return res.status(204).send();
 });
 
