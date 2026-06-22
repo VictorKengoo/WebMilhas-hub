@@ -3,8 +3,11 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  // Conexão da aplicação (Supabase: pooler pgbouncer, porta 6543, com ?pgbouncer=true)
+  url       = env("DATABASE_URL")
+  // Conexão direta (Supabase: porta 5432) usada por prisma migrate
+  directUrl = env("DIRECT_URL")
 }
 
 // --- Ad lifecycle: OPEN | IN_NEGOTIATION | COMPLETED | EXPIRED | CANCELLED

@@ -2,7 +2,7 @@ import rateLimit from "express-rate-limit";
 
 /**
  * Auth endpoints: brute-force / credential stuffing mitigation.
- * Prisma/sqlite: no string concatenation — sempre parâmetros tipados.
+ * Prisma/Postgres: no string concatenation — sempre parâmetros tipados.
  */
 export const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

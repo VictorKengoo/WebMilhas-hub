@@ -1,0 +1,25 @@
+# Postgres local para desenvolvimento.
+# Subir:   docker compose up -d
+# Migrar:  npm run db:migrate
+# Em produção use o Supabase (DATABASE_URL/DIRECT_URL no .env), não este container.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: webmilhas-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: webmilhas
+      POSTGRES_PASSWORD: webmilhas
+      POSTGRES_DB: webmilhas
+    ports:
+      - "5432:5432"
+    volumes:
+      - webmilhas_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U webmilhas -d webmilhas"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  webmilhas_pgdata:

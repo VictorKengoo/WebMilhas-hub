@@ -1,6 +1,6 @@
 # Segurança, LGPD e hardening — auditoria e TODO
 
-Stack alinhada: **API + SQLite (Prisma)** — sem Supabase no backend. Consultas via ORM (parâmetros preparados) — **risco de SQL injection baixo** desde que **não** se use `$queryRawUnsafe` / strings dinâmicas sem bind.
+Stack alinhada: **API + PostgreSQL (Prisma, migrations versionadas)** — sem Supabase no backend (Supabase usado apenas como Postgres gerenciado). Consultas via ORM (parâmetros preparados) — **risco de SQL injection baixo** desde que **não** se use `$queryRawUnsafe` / strings dinâmicas sem bind.
 
 ---
 
@@ -8,7 +8,7 @@ Stack alinhada: **API + SQLite (Prisma)** — sem Supabase no backend. Consultas
 
 | Medida | Onde |
 |--------|------|
-| Dados em SQLite + Prisma | Todas as rotas antes em Supabase migradas |
+| Dados em PostgreSQL + Prisma | Todas as rotas antes em Supabase migradas |
 | IDs validados (tamanho/cuid) | `orders`, `notifications`, `reviews`, `conversations` |
 | HTML strip em mensagens/comentários | `conversations`, `reviews` |
 | Review: vendedor = dono do listing | `reviews.ts` POST |
@@ -41,7 +41,7 @@ Stack alinhada: **API + SQLite (Prisma)** — sem Supabase no backend. Consultas
 - [ ] **Direitos do titular:** exportar dados (JSON), corrigir perfil, excluir conta (cascade Prisma já ajuda).
 - [ ] **DPO / encarregado** e canal de contato.
 - [ ] **Registro de incidentes** (vazamento) e comunicação à ANPD/autoridade quando exigido.
-- [ ] **Criptografia em repouso** — SQLite em disco: **TODO:** volume criptografado (SO) ou SQLCipher se requisito contratual.
+- [x] **Criptografia em repouso** — fornecida pelo Postgres gerenciado (Supabase: criptografia de disco AES-256 por padrão).
 - [ ] **Backups** — criptografados, acesso restrito, sem cópias em e-mail pessoal.
 - [ ] **Logs** — não logar senha, token completo, CVV; mascarar email em logs de app.
 - [ ] **Contrato com hospedagem** (DPA) se dados em cloud.

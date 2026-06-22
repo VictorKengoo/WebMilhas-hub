@@ -9,7 +9,7 @@ export function getApiUrl(): string {
   return API_BASE_URL;
 }
 
-/** Get auth for API: backend uses cookie (session). No Supabase token needed. */
+/** Get auth for API: backend uses an httpOnly cookie (session). No bearer token needed. */
 async function getAccessToken(): Promise<string | null> {
   return null;
 }

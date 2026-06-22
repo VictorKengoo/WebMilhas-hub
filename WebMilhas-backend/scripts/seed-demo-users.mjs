@@ -1,6 +1,6 @@
 /**
  * Cria dois logins de demonstração (comprador + vendedor).
- * Uso: cd WebMilhas-backend && set DATABASE_URL=file:./prisma/dev.db && node scripts/seed-demo-users.mjs
+ * Uso: configure DATABASE_URL (Postgres) no .env e rode `npm run db:seed`.
  */
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
